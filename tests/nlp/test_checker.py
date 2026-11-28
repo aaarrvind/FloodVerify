@@ -139,3 +139,38 @@ def test_unreachable_mode_must_be_known_and_reaches_verify_claims():
         check_claim(claim, ev, unreachable="guess")
     assert verify_claims([claim], ev)[0].verdict == "not_verifiable"
     assert verify_claims([claim], ev, unreachable="nearest")[0].verdict == "supported"
+
+
+def test_min_buildings_limits_nearest_to_larger_cells():
+    one_of_three = _evidence(_cell("r0c0", 3, none=2 / 3, minor=1 / 3))  # 33% is "many"
+    some = _claim("r0c0", "some", "minor")
+    assert check_claim(some, one_of_three, "nearest", min_buildings=3) == "supported"
+    assert check_claim(some, one_of_three, "nearest", min_buildings=4) == "not_verifiable"
+    assert check_claim(some, one_of_three, "abstain", min_buildings=0) == "not_verifiable"
+
+
+def test_min_buildings_leaves_reachable_claims_alone():
+    ev = _evidence(_cell("r0c0", 3, minor=1.0))
+    most, none = _claim("r0c0", "most", "minor"), _claim("r0c0", "none", "minor")
+    assert check_claim(most, ev, "nearest", min_buildings=10) == "supported"
+    assert check_claim(none, ev, "nearest", min_buildings=10) == "contradicted"
+
+
+def test_min_buildings_below_the_limit_matches_abstain_and_above_matches_nearest():
+    for total in range(1, 16):
+        for hit in range(total + 1):
+            ev = _evidence(_cell("r0c0", total, none=(total - hit) / total, minor=hit / total))
+            for quantity in ("none", "few", "some", "many", "most"):
+                claim = _claim("r0c0", quantity, "minor")
+                limited = check_claim(claim, ev, "nearest", min_buildings=4)
+                expected = check_claim(claim, ev, "nearest" if total >= 4 else "abstain")
+                assert limited == expected
+
+
+def test_min_buildings_must_not_be_negative_and_reaches_verify_claims():
+    ev = _evidence(_cell("r0c0", 3, none=2 / 3, minor=1 / 3))
+    claim = _claim("r0c0", "some", "minor")
+    with pytest.raises(ValueError):
+        check_claim(claim, ev, "nearest", min_buildings=-1)
+    assert verify_claims([claim], ev, "nearest", 4)[0].verdict == "not_verifiable"
+    assert verify_claims([claim], ev, "nearest", 3)[0].verdict == "supported"

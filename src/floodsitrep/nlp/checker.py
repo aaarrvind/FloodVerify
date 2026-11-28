@@ -75,16 +75,24 @@ def class_fraction(cells: list[dict], damage_class: str) -> float | None:
     return hits / total
 
 
-def check_claim(claim: Claim, evidence: dict, unreachable: str = "abstain") -> str:
+def check_claim(
+    claim: Claim, evidence: dict, unreachable: str = "abstain", min_buildings: int = 0
+) -> str:
     """Return 'supported', 'contradicted' or 'not_verifiable' for one claim.
 
     A claim whose quantity word cannot occur with this many buildings (see `reachable`) is
     not_verifiable when unreachable="abstain" (the default). With unreachable="nearest" it is
     compared against the closest reachable word instead (see `nearest_reachable`), which answers more
     claims in small cells but can accept a claim that the evidence only approximately supports.
+    `min_buildings` limits nearest mode to claims judged on at least that many buildings (the claim's
+    cell, or all usable cells for a whole-image claim). Below it the claim is not_verifiable, as in the
+    default. On label-derived false claims nearest accepted about 10% in cells of up to 3 buildings and
+    about 1% in cells of 4 to 10, so 4 is the natural limit.
     """
     if unreachable not in UNREACHABLE_MODES:
         raise ValueError(f"unreachable must be one of {UNREACHABLE_MODES}, got {unreachable!r}")
+    if min_buildings < 0:
+        raise ValueError(f"min_buildings must not be negative, got {min_buildings}")
     cells = evidence["cells"]
     if claim.cell:
         cells = [c for c in cells if c["cell"] == claim.cell]
@@ -97,26 +105,34 @@ def check_claim(claim: Claim, evidence: dict, unreachable: str = "abstain") -> s
     total = sum(c["buildings"] for c in usable)
     if reachable(claim.quantity, total):
         accepted = (claim.quantity,)
-    elif unreachable == "nearest":
+    elif unreachable == "nearest" and total >= min_buildings:
         accepted = nearest_reachable(claim.quantity, total)
     else:
         return "not_verifiable"
     return "supported" if bin_of(frac) in accepted else "contradicted"
 
 
-def verify_claims(claims: list[Claim], evidence: dict, unreachable: str = "abstain") -> list[Claim]:
+def verify_claims(
+    claims: list[Claim], evidence: dict, unreachable: str = "abstain", min_buildings: int = 0
+) -> list[Claim]:
     """Attach a verdict to every claim."""
-    return [replace(c, verdict=check_claim(c, evidence, unreachable)) for c in claims]
+    return [
+        replace(c, verdict=check_claim(c, evidence, unreachable, min_buildings)) for c in claims
+    ]
 
 
 def verify(
-    report_text: str, evidence: dict, tile_level: bool = False, unreachable: str = "abstain"
+    report_text: str,
+    evidence: dict,
+    tile_level: bool = False,
+    unreachable: str = "abstain",
+    min_buildings: int = 0,
 ) -> list[dict]:
     """Contract entry point: report text + evidence -> list of claim dicts with a verdict.
 
     With tile_level=True, whole-image claims (cell=None) are checked too. They are off by default because
-    callers such as the demo expect a cell on every claim. `unreachable` is passed to check_claim."""
+    callers such as the demo expect a cell on every claim. `unreachable` and `min_buildings` go to check_claim."""
     claims = extract_claims(report_text)
     if tile_level:
         claims += extract_tile_claims(report_text)
-    return [asdict(c) for c in verify_claims(claims, evidence, unreachable)]
+    return [asdict(c) for c in verify_claims(claims, evidence, unreachable, min_buildings)]
